@@ -10,13 +10,13 @@ class DashboardController extends Controller
     public function index(): View
     {
         $dashboard = Dashboard::homepage();
+        $navigationPages = $dashboard->navigationPages();
 
         return view('dashboard.index', [
             'dashboard' => $dashboard,
             'people' => [...$dashboard->commissioners, $dashboard->secretariat],
-            'navigationPages' => $dashboard->navigationPages(),
+            'navigationGroups' => collect($navigationPages)->groupBy('category'),
             'currentPageTitle' => 'Beranda',
-            'currentPageNumber' => 1,
         ]);
     }
 
@@ -27,12 +27,13 @@ class DashboardController extends Controller
 
         abort_unless($page, 404);
 
+        $navigationPages = $dashboard->navigationPages();
+
         return view('dashboard.page', [
             'dashboard' => $dashboard,
             'page' => $page,
-            'navigationPages' => $dashboard->navigationPages(),
+            'navigationGroups' => collect($navigationPages)->groupBy('category'),
             'currentPageTitle' => $page['name'],
-            'currentPageNumber' => $page['pageNumber'],
         ]);
     }
 }

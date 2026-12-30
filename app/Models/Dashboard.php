@@ -5,29 +5,37 @@ namespace App\Models;
 final readonly class Dashboard
 {
     /**
-     * @param  list<array{name: string, role: string, initials: string, assignments?: list<string>}>  $commissioners
-     * @param  array{name: string, role: string, initials: string}  $secretariat
+     * @param  list<array{name: string, role: string, initials: string, assignments?: list<string>, photo?: string|null}>  $commissioners
+     * @param  array{name: string, role: string, initials: string, photo?: string|null}  $secretariat
      * @param  list<string>  $taskRoles
      * @param  list<string>  $divisions
      * @param  list<array{title: string, description: string, items: list<array{name: string, slug: string}>}>  $categories
      * @param  list<string>  $quickLinks
+     * @param  array<string, array{title: string, metrics: list<string>, blocks: list<array<string, mixed>>}>  $pages
      */
     private function __construct(
         public string $title,
         public string $subtitle,
+        public string $posterLabel,
+        public string $posterTitle,
+        public string $sectionTitle,
         public array $commissioners,
         public array $secretariat,
         public array $taskRoles,
         public array $divisions,
         public array $categories,
         public array $quickLinks,
+        public array $pages,
     ) {}
 
     public static function homepage(): self
     {
-        return new self(
+        $defaults = new self(
             title: 'SATU DATA BAWASLU PROVINSI LAMPUNG',
             subtitle: 'Portal Data dan Informasi Kelembagaan',
+            posterLabel: 'SATU DATA',
+            posterTitle: 'BAWASLU PROVINSI LAMPUNG',
+            sectionTitle: 'PIMPINAN DAN SEKRETARIAT',
             commissioners: [
                 ['name' => 'Iskardo P. Panggar, S.H., M.H.', 'role' => 'Ketua', 'initials' => 'IP'],
                 [
@@ -177,7 +185,54 @@ final readonly class Dashboard
                 'Alamat Kantor Bawaslu se-Provinsi Lampung',
                 'Akun Media Sosial Bawaslu se-Provinsi Lampung',
             ],
+            pages: self::reportPages(),
         );
+
+        $content = DashboardContent::query()->find(1)?->content;
+
+        return $content === null ? $defaults : self::fromArray($content);
+    }
+
+    /**
+     * @param  array<string, mixed>  $content
+     */
+    public static function fromArray(array $content): self
+    {
+        return new self(
+            title: $content['title'],
+            subtitle: $content['subtitle'],
+            posterLabel: $content['posterLabel'],
+            posterTitle: $content['posterTitle'],
+            sectionTitle: $content['sectionTitle'],
+            commissioners: $content['commissioners'],
+            secretariat: $content['secretariat'],
+            taskRoles: $content['taskRoles'],
+            divisions: $content['divisions'],
+            categories: $content['categories'],
+            quickLinks: $content['quickLinks'],
+            pages: $content['pages'],
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        return [
+            'title' => $this->title,
+            'subtitle' => $this->subtitle,
+            'posterLabel' => $this->posterLabel,
+            'posterTitle' => $this->posterTitle,
+            'sectionTitle' => $this->sectionTitle,
+            'commissioners' => $this->commissioners,
+            'secretariat' => $this->secretariat,
+            'taskRoles' => $this->taskRoles,
+            'divisions' => $this->divisions,
+            'categories' => $this->categories,
+            'quickLinks' => $this->quickLinks,
+            'pages' => $this->pages,
+        ];
     }
 
     /**
@@ -185,7 +240,7 @@ final readonly class Dashboard
      */
     public function findPage(string $slug): ?array
     {
-        $details = self::reportPages()[$slug] ?? null;
+        $details = $this->pages[$slug] ?? null;
 
         if ($details === null) {
             return null;
@@ -426,7 +481,7 @@ final readonly class Dashboard
     }
 
     /**
-     * @return array{type: string, title: string, span: int, size: string, tone: string}
+     * @return array{type: string, title: string, span: int, size: string, tone: string, data: list<array{label: string, value: int|float}>}
      */
     private static function chart(string $title, int $span, string $size, string $tone = 'white'): array
     {
@@ -436,6 +491,7 @@ final readonly class Dashboard
             'span' => $span,
             'size' => $size,
             'tone' => $tone,
+            'data' => [],
         ];
     }
 

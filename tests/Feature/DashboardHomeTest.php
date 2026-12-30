@@ -3,10 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\Dashboard;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class DashboardHomeTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_homepage_displays_the_poster_and_all_dashboard_navigation(): void
     {
         $dashboard = Dashboard::homepage();
@@ -18,20 +21,34 @@ class DashboardHomeTest extends TestCase
             ->assertSee('Drs. Achmad Sutiono, M.I.P.')
             ->assertSee('Akun Media Sosial Bawaslu se-Provinsi Lampung')
             ->assertSee('images/bawaslu/poster-background.webp')
-            ->assertSee(route('dashboard.page', 'sengketa-pemilihan'));
+            ->assertSee('images/bawaslu/bawaslu-logo.webp')
+            ->assertSee(route('dashboard.page', 'sengketa-pemilihan'))
+            ->assertDontSee('Halaman ')
+            ->assertDontSee('HALAMAN LAPORAN')
+            ->assertDontSee('report-navigation__number', false)
+            ->assertSee('<details class="report-navigation__category" data-navigation-category=', false)
+            ->assertSee('<summary class="report-navigation__group">', false);
 
         $response->assertViewHas('dashboard', fn (Dashboard $viewDashboard): bool => $viewDashboard->pageCount() === 17);
     }
 
     public function test_data_page_matches_its_report_heading_and_charts(): void
     {
-        $this->get(route('dashboard.page', 'jdih'))
+        $page = Dashboard::homepage()->findPage('jdih');
+        $this->assertNotNull($page);
+
+        $response = $this->get(route('dashboard.page', 'jdih'))
             ->assertOk()
             ->assertViewIs('dashboard.page')
             ->assertSee('JDIH BAWASLU SE-PROVINSI LAMPUNG')
             ->assertSee('Jumlah SK JDIH Berdasarkan Keterangan')
             ->assertSee('Error Konfigurasi Set Data')
             ->assertSee('Data JDIH');
+
+        $this->assertMatchesRegularExpression(
+            '/<details class="report-navigation__category" data-navigation-category="'.preg_quote(e($page['category']), '/').'"\s+open/',
+            $response->getContent(),
+        );
     }
 
     public function test_mobile_navigation_has_a_toggleable_sidebar(): void
