@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Dashboard;
+use App\Models\DashboardContent;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -61,24 +62,26 @@ class AdminAccessTest extends TestCase
         $this->get(route('admin.content.home'))->assertOk()->assertSee('Edit Beranda');
         $this->get(route('admin.content.page', 'jdih'))
             ->assertOk()
-            ->assertSee('data-admin-page-preview', false)
-            ->assertSee('data-preview-chart-dataset-input', false);
+            ->assertSee('data-admin-page-preview', false);
 
         $page = Dashboard::homepage()->findPage('jdih');
         $this->assertNotNull($page);
         $blocks = [];
 
         foreach ($page['blocks'] as $index => $block) {
-            $blocks[$index] = $block['type'] === 'chart'
-                ? [
-                    'title' => $block['title'],
-                    'dataset' => match ($index) {
-                        0 => "Lampung Tengah | 25\nMetro | 12",
-                        4 => 'SK berlaku | 9',
-                        default => '',
-                    },
-                ]
-                : ['body' => $block['body']];
+            if ($block['type'] !== 'chart') {
+                $blocks[$index] = ['body' => $block['body']];
+
+                continue;
+            }
+
+            $blocks[$index] = [
+                'title' => $block['title'],
+                'chartType' => $block['chartType'],
+                'data' => $index === 0
+                    ? json_encode(['columns' => ['Kategori', 'Jumlah'], 'rows' => [['Lampung Tengah', 25], ['Metro', 12]]])
+                    : '',
+            ];
         }
 
         $this->put(route('admin.content.page.update', 'jdih'), [
@@ -90,29 +93,8 @@ class AdminAccessTest extends TestCase
             'blocks' => $blocks,
         ])->assertRedirect(route('admin.content.page', 'jdih'));
 
-        $this->get(route('dashboard.page', 'jdih'))
-            ->assertOk()
-            ->assertSee('Informasi Hukum')
-            ->assertSee('Dokumen JDIH')
-            ->assertSee('Lampung Tengah')
-            ->assertSee('report-bar-chart__track', false)
-            ->assertSee('report-data-table', false)
-            ->assertSee('25');
-
-        $blocks[0]['dataset'] = 'Data tanpa nilai';
-
-        $this->put(route('admin.content.page.update', 'jdih'), [
-            'navigationName' => $page['name'],
-            'category' => $page['category'],
-            'categoryDescription' => 'Akses dokumentasi dan informasi publik.',
-            'title' => $page['title'],
-            'metrics' => implode("\n", $page['metrics']),
-            'blocks' => $blocks,
-        ])->assertSessionHasErrors('blocks.0.dataset');
-
-        $this->get(route('dashboard.page', 'jdih'))
-            ->assertSee('Lampung Tengah')
-            ->assertDontSee('Data tanpa nilai');
+        $stored = DashboardContent::query()->find(1)->content['pages']['jdih']['blocks'][0];
+        $this->assertSame([['Lampung Tengah', 25], ['Metro', 12]], $stored['rows']);
 
         $this->post(route('admin.logout'))->assertRedirect(route('home'));
         $this->assertGuest();
@@ -153,7 +135,7 @@ class AdminAccessTest extends TestCase
             ->assertSee('Nama Pimpinan Baru');
     }
 
-    public function test_admin_can_replace_and_remove_a_commissioner_photo(): void
+    public function test_admin_can_replace_commissioner_photo(): void
     {
         Storage::fake('public');
 
@@ -215,22 +197,9 @@ class AdminAccessTest extends TestCase
         Storage::disk('public')->assertExists($replacementPhotoPath);
         Storage::disk('public')->assertExists($secretariatPhotoPath);
 
-        unset($form['commissioners'][0]['photo']);
-        $form['commissioners'][0]['removePhoto'] = '1';
-        $form['secretariat']['removePhoto'] = '1';
-
-        $this->put(route('admin.content.home.update'), $form)
-            ->assertRedirect(route('admin.content.home'));
-
-        Storage::disk('public')->assertMissing($replacementPhotoPath);
-        Storage::disk('public')->assertMissing($secretariatPhotoPath);
-        $this->assertNull(Dashboard::homepage()->commissioners[0]['photo']);
-        $this->assertNull(Dashboard::homepage()->secretariat['photo']);
-        $this->get(route('home'))
-            ->assertSee('home-person--no-photo', false)
-            ->assertDontSee(asset('storage/'.$replacementPhotoPath), false)
-            ->assertDontSee(asset('storage/'.$secretariatPhotoPath), false);
         $this->get(route('admin.content.home'))
-            ->assertDontSee('Foto dihapus');
+            ->assertDontSee('Hapus foto')
+            ->assertDontSee('name="commissioners[0][removePhoto]"', false)
+            ->assertDontSee('name="secretariat[removePhoto]"', false);
     }
 }

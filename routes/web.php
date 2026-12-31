@@ -19,5 +19,7 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::put('/content/home', [ContentController::class, 'updateHome'])->name('content.home.update');
         Route::get('/content/{slug}', [ContentController::class, 'editPage'])->name('content.page');
         Route::put('/content/{slug}', [ContentController::class, 'updatePage'])->name('content.page.update');
+        Route::post('/content/{slug}/chart/{index}/parse', [ContentController::class, 'parseChart'])->name('content.chart.parse');
+        Route::get('/content/{slug}/chart/{index}/template', [ContentController::class, 'chartTemplate'])->name('content.chart.template');
     });
 });

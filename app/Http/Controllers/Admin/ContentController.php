@@ -5,16 +5,23 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Dashboard;
 use App\Models\DashboardContent;
+use App\Services\SpreadsheetDatasetParser;
 use Illuminate\Contracts\View\View;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ContentController extends Controller
 {
+    /** @var list<string> */
+    public const CHART_TYPES = ['bar', 'bar-horizontal', 'pie', 'line', 'table'];
+
     public function index(): View
     {
         return view('admin.content.index', [
@@ -59,11 +66,9 @@ class ContentController extends Controller
             'commissioners.*.role' => ['required', 'string', 'max:255'],
             'commissioners.*.assignments' => ['nullable', 'string', 'max:5000'],
             'commissioners.*.photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
-            'commissioners.*.removePhoto' => ['sometimes', 'boolean'],
             'secretariat.name' => ['required', 'string', 'max:255'],
             'secretariat.role' => ['required', 'string', 'max:255'],
             'secretariat.photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
-            'secretariat.removePhoto' => ['sometimes', 'boolean'],
             'taskRoles' => ['nullable', 'string', 'max:5000'],
             'divisions' => ['nullable', 'string', 'max:5000'],
             'quickLinks' => ['nullable', 'string', 'max:5000'],
@@ -89,7 +94,6 @@ class ContentController extends Controller
             $photoToDelete = $this->updatePhoto(
                 $content['commissioners'][$index],
                 $request->file("commissioners.{$index}.photo"),
-                (bool) ($commissioner['removePhoto'] ?? false),
             );
 
             if ($photoToDelete !== null) {
@@ -100,7 +104,6 @@ class ContentController extends Controller
         $photoToDelete = $this->updatePhoto(
             $content['secretariat'],
             $request->file('secretariat.photo'),
-            (bool) ($validated['secretariat']['removePhoto'] ?? false),
         );
 
         if ($photoToDelete !== null) {
@@ -135,7 +138,8 @@ class ContentController extends Controller
         foreach ($page['blocks'] as $index => $block) {
             if ($block['type'] === 'chart') {
                 $rules["blocks.{$index}.title"] = ['required', 'string', 'max:255'];
-                $rules["blocks.{$index}.dataset"] = ['nullable', 'string', 'max:50000'];
+                $rules["blocks.{$index}.chartType"] = ['required', Rule::in(self::CHART_TYPES)];
+                $rules["blocks.{$index}.data"] = ['nullable', 'string', 'max:200000'];
             } else {
                 $rules["blocks.{$index}.body"] = ['required', 'string', 'max:5000'];
             }
@@ -169,11 +173,12 @@ class ContentController extends Controller
 
         foreach ($page['blocks'] as $index => $block) {
             if ($block['type'] === 'chart') {
+                [$columns, $rows] = $this->decodeDataset($validated['blocks'][$index]['data'] ?? null, $index);
                 $content['pages'][$slug]['blocks'][$index]['title'] = $validated['blocks'][$index]['title'];
-                $content['pages'][$slug]['blocks'][$index]['data'] = $this->parseDataset(
-                    $validated['blocks'][$index]['dataset'] ?? '',
-                    $index,
-                );
+                $content['pages'][$slug]['blocks'][$index]['chartType'] = $validated['blocks'][$index]['chartType'];
+                $content['pages'][$slug]['blocks'][$index]['columns'] = $columns;
+                $content['pages'][$slug]['blocks'][$index]['rows'] = $rows;
+                unset($content['pages'][$slug]['blocks'][$index]['data']);
             } else {
                 $content['pages'][$slug]['blocks'][$index]['body'] = $validated['blocks'][$index]['body'];
             }
@@ -197,15 +202,9 @@ class ContentController extends Controller
     /**
      * @param  array<string, mixed>  $person
      */
-    private function updatePhoto(array &$person, ?UploadedFile $photo, bool $removePhoto): ?string
+    private function updatePhoto(array &$person, ?UploadedFile $photo): ?string
     {
         $currentPhoto = $person['photo'] ?? null;
-
-        if ($removePhoto) {
-            $person['photo'] = null;
-
-            return is_string($currentPhoto) ? $currentPhoto : null;
-        }
 
         if ($photo === null) {
             return null;
@@ -248,49 +247,108 @@ class ContentController extends Controller
     }
 
     /**
-     * @return list<array{label: string, value: int|float}>
+     * Parse an uploaded Excel/CSV file for a chart and return its dataset as JSON.
      */
-    private function parseDataset(string $dataset, int $blockIndex): array
+    public function parseChart(Request $request, SpreadsheetDatasetParser $parser, string $slug, int $index): JsonResponse
     {
-        $rows = [];
+        $this->resolveBlock($slug, $index);
 
-        foreach (preg_split('/\R/u', $dataset) ?: [] as $line) {
-            $line = trim($line);
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:4096'],
+        ]);
 
-            if ($line === '') {
-                continue;
+        return response()->json($parser->parse($request->file('file')));
+    }
+
+    /**
+     * Download a CSV template matching a chart's current columns.
+     */
+    public function chartTemplate(string $slug, int $index): StreamedResponse
+    {
+        $block = $this->resolveBlock($slug, $index);
+        $columns = (isset($block['columns']) && is_array($block['columns']) && $block['columns'] !== [])
+            ? array_map(static fn ($column): string => (string) $column, $block['columns'])
+            : ['Kategori', 'Jumlah'];
+
+        $filename = 'template-grafik-'.$slug.'-'.($index + 1).'.csv';
+
+        return response()->streamDownload(function () use ($columns): void {
+            $handle = fopen('php://output', 'w');
+            fwrite($handle, "\xEF\xBB\xBF");
+            fputcsv($handle, $columns);
+            $example = [];
+
+            foreach (array_keys($columns) as $position) {
+                $example[] = $position === 0 ? 'Contoh kategori' : '0';
             }
 
-            $parts = explode('|', $line, 2);
-            $label = trim($parts[0]);
-            $valueText = trim($parts[1] ?? '');
+            fputcsv($handle, $example);
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
 
-            if ($label === '' || $valueText === '' || ! is_numeric($valueText)) {
-                throw ValidationException::withMessages([
-                    "blocks.{$blockIndex}.dataset" => 'Gunakan format Nama kategori | angka, satu baris untuk setiap data.',
-                ]);
-            }
+    /**
+     * @return array<string, mixed>
+     */
+    private function resolveBlock(string $slug, int $index): array
+    {
+        $page = Dashboard::homepage()->findPage($slug);
 
-            $value = (float) $valueText;
+        abort_unless($page !== null, 404);
 
-            if (! is_finite($value) || $value < 0 || $value > 1_000_000_000_000) {
-                throw ValidationException::withMessages([
-                    "blocks.{$blockIndex}.dataset" => 'Nilai data harus angka positif yang tidak lebih dari 1 triliun.',
-                ]);
-            }
+        $block = $page['blocks'][$index] ?? null;
 
-            $rows[] = [
-                'label' => $label,
-                'value' => floor($value) === $value ? (int) $value : $value,
-            ];
+        abort_unless(is_array($block) && ($block['type'] ?? null) === 'chart', 404);
 
-            if (count($rows) > 200) {
-                throw ValidationException::withMessages([
-                    "blocks.{$blockIndex}.dataset" => 'Maksimal 200 baris data untuk setiap grafik.',
-                ]);
-            }
+        return $block;
+    }
+
+    /**
+     * Decode and validate a structured chart dataset submitted as JSON.
+     *
+     * @return array{0: list<string>, 1: list<list<string|int|float>>}
+     */
+    private function decodeDataset(?string $json, int $index): array
+    {
+        $errorKey = "blocks.{$index}.data";
+        $json = trim((string) $json);
+
+        if ($json === '') {
+            return [['Kategori', 'Jumlah'], []];
         }
 
-        return $rows;
+        $decoded = json_decode($json, true);
+
+        if (
+            ! is_array($decoded)
+            || ! isset($decoded['columns'], $decoded['rows'])
+            || ! is_array($decoded['columns'])
+            || ! is_array($decoded['rows'])
+        ) {
+            throw ValidationException::withMessages([
+                $errorKey => 'Data grafik tidak valid. Silakan unggah ulang file Excel/CSV.',
+            ]);
+        }
+
+        $columns = array_values(array_map(static fn ($column): string => trim((string) $column), $decoded['columns']));
+        $rows = array_values(array_map(
+            static fn ($row): array => array_values(is_array($row) ? $row : []),
+            $decoded['rows'],
+        ));
+
+        SpreadsheetDatasetParser::validateColumnsRows($columns, $rows, $errorKey);
+
+        $rows = array_map(static function (array $row): array {
+            $row[0] = (string) $row[0];
+
+            for ($position = 1, $count = count($row); $position < $count; $position++) {
+                $number = (float) $row[$position];
+                $row[$position] = floor($number) === $number ? (int) $number : $number;
+            }
+
+            return $row;
+        }, $rows);
+
+        return [$columns, $rows];
     }
 }
