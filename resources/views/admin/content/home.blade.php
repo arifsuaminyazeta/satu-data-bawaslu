@@ -66,10 +66,6 @@
                                 <input type="file" name="commissioners[{{ $index }}][photo]" accept="image/jpeg,image/png,image/webp" data-photo-input>
                                 @error("commissioners.{$index}.photo") <span class="admin-field__error">{{ $message }}</span> @enderror
                             </label>
-                            <label class="admin-checkbox">
-                                <input type="checkbox" name="commissioners[{{ $index }}][removePhoto]" value="1" data-photo-remove @checked(old("commissioners.{$index}.removePhoto"))>
-                                <span>Hapus foto</span>
-                            </label>
                         </div>
                     </div>
                     <div class="admin-form-grid">
@@ -106,10 +102,6 @@
                         <span>Ganti foto (JPG, PNG, atau WebP; maks. 4 MB)</span>
                         <input type="file" name="secretariat[photo]" accept="image/jpeg,image/png,image/webp" data-photo-input>
                         @error('secretariat.photo') <span class="admin-field__error">{{ $message }}</span> @enderror
-                    </label>
-                    <label class="admin-checkbox">
-                        <input type="checkbox" name="secretariat[removePhoto]" value="1" data-photo-remove @checked(old('secretariat.removePhoto'))>
-                        <span>Hapus foto</span>
                     </label>
                 </div>
             </div>
