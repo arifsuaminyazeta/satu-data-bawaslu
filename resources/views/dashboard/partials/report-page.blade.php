@@ -41,41 +41,35 @@
             @else
                 <article class="report-block report-block--chart report-block--span-{{ $block['span'] }} report-block--{{ $block['size'] }} report-block--{{ $block['tone'] }}" id="chart-{{ $index }}" data-preview-block="{{ $index }}" data-preview-type="chart" data-preview-size="{{ $block['size'] }}">
                     <h2 class="report-block__title" data-preview-chart-title>{{ $block['title'] }}</h2>
-                    @if (($block['data'] ?? []) !== [])
+                    @php($chartRows = $block['rows'] ?? [])
+                    @php($chartColumns = $block['columns'] ?? ['Kategori', 'Jumlah'])
+                    @php($chartType = $block['chartType'] ?? 'bar')
+                    @if ($chartRows !== [])
                         <div class="report-chart-data" data-preview-chart-content>
-                            @if ($block['size'] === 'table')
+                            @if ($chartType === 'table')
                                 <div class="report-data-table-wrap">
                                     <table class="report-data-table">
                                         <thead>
                                             <tr>
-                                                <th scope="col">Kategori</th>
-                                                <th scope="col">Jumlah</th>
+                                                @foreach ($chartColumns as $heading)
+                                                    <th scope="col">{{ $heading }}</th>
+                                                @endforeach
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            @foreach ($block['data'] as $dataPoint)
+                                            @foreach ($chartRows as $row)
                                                 <tr>
-                                                    <td>{{ $dataPoint['label'] }}</td>
-                                                    <td>{{ number_format((float) $dataPoint['value'], fmod((float) $dataPoint['value'], 1) === 0.0 ? 0 : 2, ',', '.') }}</td>
+                                                    @foreach ($row as $cellIndex => $cell)
+                                                        <td>{{ $cellIndex === 0 ? $cell : number_format((float) $cell, fmod((float) $cell, 1) === 0.0 ? 0 : 2, ',', '.') }}</td>
+                                                    @endforeach
                                                 </tr>
                                             @endforeach
                                         </tbody>
                                     </table>
                                 </div>
                             @else
-                                @php($maximumValue = max(array_column($block['data'], 'value')))
-                                <div class="report-bar-chart" role="img" aria-label="{{ $block['title'] }}">
-                                    @foreach ($block['data'] as $dataPoint)
-                                        <div class="report-bar-chart__item">
-                                            <div class="report-bar-chart__label">
-                                                <span>{{ $dataPoint['label'] }}</span>
-                                                <strong>{{ number_format((float) $dataPoint['value'], fmod((float) $dataPoint['value'], 1) === 0.0 ? 0 : 2, ',', '.') }}</strong>
-                                            </div>
-                                            <div class="report-bar-chart__track" aria-hidden="true">
-                                                <span style="width: {{ $maximumValue > 0 ? ($dataPoint['value'] / $maximumValue) * 100 : 0 }}%"></span>
-                                            </div>
-                                        </div>
-                                    @endforeach
+                                <div class="report-chart-canvas">
+                                    <canvas data-chart="{{ json_encode(['type' => $chartType, 'columns' => $chartColumns, 'rows' => $chartRows]) }}" role="img" aria-label="{{ $block['title'] }}"></canvas>
                                 </div>
                             @endif
                         </div>

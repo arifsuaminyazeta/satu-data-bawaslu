@@ -1,3 +1,7 @@
+import { renderCharts } from './charts';
+
+renderCharts();
+
 const search = document.querySelector('#data-search');
 
 const menuToggle = document.querySelector('#report-navigation-toggle');
@@ -322,13 +326,11 @@ if (pagePreview) {
 document.querySelectorAll('[data-photo-editor]').forEach((editor) => {
     const image = editor.querySelector('[data-photo-preview]');
     const fileInput = editor.querySelector('[data-photo-input]');
-    const removeInput = editor.querySelector('[data-photo-remove]');
 
-    if (!image || !fileInput || !removeInput) {
+    if (!image || !fileInput) {
         return;
     }
 
-    const savedSource = image.getAttribute('src') ?? '';
     let previewUrl = null;
 
     const releasePreviewUrl = () => {
@@ -337,10 +339,6 @@ document.querySelectorAll('[data-photo-editor]').forEach((editor) => {
             previewUrl = null;
         }
     };
-
-    if (removeInput.checked) {
-        image.hidden = true;
-    }
 
     fileInput.addEventListener('change', () => {
         const [file] = fileInput.files ?? [];
@@ -353,13 +351,5 @@ document.querySelectorAll('[data-photo-editor]').forEach((editor) => {
         previewUrl = URL.createObjectURL(file);
         image.src = previewUrl;
         image.hidden = false;
-        removeInput.checked = false;
-    });
-
-    removeInput.addEventListener('change', () => {
-        fileInput.value = '';
-        releasePreviewUrl();
-        image.src = savedSource;
-        image.hidden = removeInput.checked || savedSource === '';
     });
 });
