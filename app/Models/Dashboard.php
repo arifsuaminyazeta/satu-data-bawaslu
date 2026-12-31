@@ -198,6 +198,17 @@ final readonly class Dashboard
      */
     public static function fromArray(array $content): self
     {
+        $pages = $content['pages'];
+
+        foreach ($pages as $slug => $page) {
+            if (isset($page['blocks']) && is_array($page['blocks'])) {
+                $pages[$slug]['blocks'] = array_map(
+                    [self::class, 'normalizeBlock'],
+                    $page['blocks'],
+                );
+            }
+        }
+
         return new self(
             title: $content['title'],
             subtitle: $content['subtitle'],
@@ -210,7 +221,7 @@ final readonly class Dashboard
             divisions: $content['divisions'],
             categories: $content['categories'],
             quickLinks: $content['quickLinks'],
-            pages: $content['pages'],
+            pages: $pages,
         );
     }
 
@@ -481,9 +492,9 @@ final readonly class Dashboard
     }
 
     /**
-     * @return array{type: string, title: string, span: int, size: string, tone: string, data: list<array{label: string, value: int|float}>}
+     * @return array{type: string, title: string, span: int, size: string, tone: string, chartType: string, columns: list<string>, rows: list<list<string|int|float>>}
      */
-    private static function chart(string $title, int $span, string $size, string $tone = 'white'): array
+    private static function chart(string $title, int $span, string $size, string $tone = 'white', ?string $chartType = null): array
     {
         return [
             'type' => 'chart',
@@ -491,8 +502,66 @@ final readonly class Dashboard
             'span' => $span,
             'size' => $size,
             'tone' => $tone,
-            'data' => [],
+            'chartType' => $chartType ?? self::defaultChartType($title, $size),
+            'columns' => ['Kategori', 'Jumlah'],
+            'rows' => [],
         ];
+    }
+
+    private static function defaultChartType(string $title, string $size): string
+    {
+        if ($size === 'table') {
+            return 'table';
+        }
+
+        if (mb_stripos($title, 'Tren') !== false) {
+            return 'line';
+        }
+
+        if (mb_stripos($title, 'Jenis Kelamin') !== false) {
+            return 'pie';
+        }
+
+        return 'bar';
+    }
+
+    /**
+     * Upgrade a legacy chart block (label/value `data`) to the structured shape.
+     *
+     * @param  array<string, mixed>  $block
+     * @return array<string, mixed>
+     */
+    private static function normalizeBlock(array $block): array
+    {
+        if (($block['type'] ?? null) !== 'chart') {
+            return $block;
+        }
+
+        if (! array_key_exists('chartType', $block)) {
+            $block['chartType'] = self::defaultChartType(
+                is_string($block['title'] ?? null) ? $block['title'] : '',
+                is_string($block['size'] ?? null) ? $block['size'] : '',
+            );
+        }
+
+        $legacy = is_array($block['data'] ?? null) ? $block['data'] : [];
+        $hasStructuredRows = array_key_exists('columns', $block)
+            && array_key_exists('rows', $block)
+            && is_array($block['rows'])
+            && $block['rows'] !== [];
+
+        if (! $hasStructuredRows && $legacy !== []) {
+            $block['columns'] = ['Kategori', 'Jumlah'];
+            $block['rows'] = array_values(array_map(
+                static fn (array $point): array => [(string) ($point['label'] ?? ''), $point['value'] ?? 0],
+                $legacy,
+            ));
+        } else {
+            $block['columns'] ??= ['Kategori', 'Jumlah'];
+            $block['rows'] ??= [];
+        }
+
+        return $block;
     }
 
     /**
