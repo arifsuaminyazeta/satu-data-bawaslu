@@ -162,7 +162,7 @@ if (pagePreview) {
         maximumFractionDigits: Number.isInteger(value) ? 0 : 2,
     }).format(value);
 
-    const createTable = (data) => {
+    const buildPreviewTable = (columns, rows) => {
         const wrapper = document.createElement('div');
         wrapper.className = 'report-data-table-wrap';
         const table = document.createElement('table');
@@ -170,7 +170,7 @@ if (pagePreview) {
         const head = document.createElement('thead');
         const headingRow = document.createElement('tr');
 
-        ['Kategori', 'Jumlah'].forEach((label) => {
+        columns.forEach((label) => {
             const heading = document.createElement('th');
             heading.scope = 'col';
             heading.textContent = label;
@@ -180,14 +180,16 @@ if (pagePreview) {
         head.append(headingRow);
         const body = document.createElement('tbody');
 
-        data.forEach((point) => {
-            const row = document.createElement('tr');
-            const label = document.createElement('td');
-            const value = document.createElement('td');
-            label.textContent = point.label;
-            value.textContent = formatPreviewNumber(point.value);
-            row.append(label, value);
-            body.append(row);
+        rows.forEach((row) => {
+            const tableRow = document.createElement('tr');
+
+            row.forEach((cell, cellIndex) => {
+                const td = document.createElement('td');
+                td.textContent = cellIndex === 0 ? String(cell) : formatPreviewNumber(Number(cell) || 0);
+                tableRow.append(td);
+            });
+
+            body.append(tableRow);
         });
 
         table.append(head, body);
@@ -196,98 +198,83 @@ if (pagePreview) {
         return wrapper;
     };
 
-    const createBarChart = (data, title) => {
-        const chart = document.createElement('div');
-        chart.className = 'report-bar-chart';
-        chart.setAttribute('role', 'img');
-        chart.setAttribute('aria-label', title);
-        const maximumValue = Math.max(...data.map((point) => point.value));
+    const parsePastedCsv = (text) => {
+        const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
-        data.forEach((point) => {
-            const item = document.createElement('div');
-            item.className = 'report-bar-chart__item';
-            const label = document.createElement('div');
-            label.className = 'report-bar-chart__label';
-            const category = document.createElement('span');
-            const value = document.createElement('strong');
-            category.textContent = point.label;
-            value.textContent = formatPreviewNumber(point.value);
-            label.append(category, value);
-            const track = document.createElement('div');
-            track.className = 'report-bar-chart__track';
-            track.setAttribute('aria-hidden', 'true');
-            const bar = document.createElement('span');
-            bar.style.width = `${maximumValue > 0 ? (point.value / maximumValue) * 100 : 0}%`;
-            track.append(bar);
-            item.append(label, track);
-            chart.append(item);
-        });
+        if (lines.length < 2) {
+            return null;
+        }
 
-        return chart;
+        const delimiter = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ';' : ',';
+        const columns = lines[0].split(delimiter).map((cell) => cell.trim());
+        const rows = lines.slice(1).map((line) => line.split(delimiter).map((cell, cellIndex) => {
+            const trimmed = cell.trim();
+
+            if (cellIndex === 0) {
+                return trimmed;
+            }
+
+            const number = Number(trimmed.replace(/\./g, '').replace(',', '.'));
+
+            return Number.isFinite(number) ? number : 0;
+        }));
+
+        return { columns, rows };
     };
 
     pagePreview.querySelectorAll('[data-preview-type="chart"]').forEach((block) => {
         const index = block.dataset.previewBlock;
         const titleInput = document.querySelector(`[data-preview-chart-title-input="${index}"]`);
-        const datasetInput = document.querySelector(`[data-preview-chart-dataset-input="${index}"]`);
+        const hiddenInput = document.querySelector(`[data-chart-data="${index}"]`);
+        const typeSelect = document.querySelector(`[data-chart-type="${index}"]`);
+        const uploadInput = document.querySelector(`[data-chart-upload="${index}"]`);
+        const pasteInput = document.querySelector(`[data-chart-paste="${index}"]`);
         const warning = block.querySelector('[data-preview-warning]');
         const emptyTemplate = block.querySelector('template[data-preview-empty-template]');
 
-        const renderChart = () => {
-            const title = titleInput?.value ?? '';
+        const readDataset = () => {
+            try {
+                const parsed = JSON.parse(hiddenInput?.value || '{}');
+
+                if (Array.isArray(parsed.columns) && Array.isArray(parsed.rows)) {
+                    return { columns: parsed.columns, rows: parsed.rows };
+                }
+            } catch {
+                // Ignore malformed JSON and fall back to an empty dataset.
+            }
+
+            return { columns: ['Kategori', 'Jumlah'], rows: [] };
+        };
+
+        const showWarning = (message) => {
+            if (warning) {
+                warning.hidden = false;
+                warning.textContent = message;
+            }
+        };
+
+        const renderPreview = () => {
             const titleElement = block.querySelector('[data-preview-chart-title]');
 
-            if (titleElement) {
-                titleElement.textContent = title;
+            if (titleElement && titleInput) {
+                titleElement.textContent = titleInput.value;
             }
 
-            if (!datasetInput || !emptyTemplate) {
+            const container = block.querySelector('[data-preview-chart-content]');
+
+            if (!container) {
                 return;
             }
 
-            const lines = datasetInput.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-            const data = [];
-            let isValid = true;
+            const dataset = readDataset();
+            const type = typeSelect?.value || 'bar';
 
-            lines.forEach((line) => {
-                const separator = line.indexOf('|');
-                const label = separator < 0 ? '' : line.slice(0, separator).trim();
-                const rawValue = separator < 0 ? '' : line.slice(separator + 1).trim();
-
-                if (
-                    label === ''
-                    || !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(rawValue)
-                ) {
-                    isValid = false;
-
-                    return;
+            if (dataset.rows.length === 0) {
+                if (emptyTemplate) {
+                    const emptyState = emptyTemplate.content.firstElementChild.cloneNode(true);
+                    emptyState.setAttribute('data-preview-chart-content', '');
+                    container.replaceWith(emptyState);
                 }
-
-                const value = Number(rawValue);
-
-                if (!Number.isFinite(value) || value < 0 || value > 1_000_000_000_000) {
-                    isValid = false;
-
-                    return;
-                }
-
-                data.push({ label, value });
-            });
-
-            if (warning) {
-                warning.hidden = isValid;
-            }
-
-            const previousContent = block.querySelector('[data-preview-chart-content]');
-
-            if (!previousContent) {
-                return;
-            }
-
-            if (!isValid || data.length === 0) {
-                const emptyState = emptyTemplate.content.firstElementChild.cloneNode(true);
-                emptyState.setAttribute('data-preview-chart-content', '');
-                previousContent.replaceWith(emptyState);
 
                 return;
             }
@@ -295,13 +282,100 @@ if (pagePreview) {
             const content = document.createElement('div');
             content.className = 'report-chart-data';
             content.setAttribute('data-preview-chart-content', '');
-            content.append(block.dataset.previewSize === 'table' ? createTable(data) : createBarChart(data, title));
-            previousContent.replaceWith(content);
+
+            if (type === 'table') {
+                content.append(buildPreviewTable(dataset.columns, dataset.rows));
+                container.replaceWith(content);
+
+                return;
+            }
+
+            const canvasWrap = document.createElement('div');
+            canvasWrap.className = 'report-chart-canvas';
+            const canvas = document.createElement('canvas');
+            canvas.dataset.chart = JSON.stringify({ type, columns: dataset.columns, rows: dataset.rows });
+            canvasWrap.append(canvas);
+            content.append(canvasWrap);
+            container.replaceWith(content);
+            renderCharts(content);
         };
 
-        titleInput?.addEventListener('input', renderChart);
-        datasetInput?.addEventListener('input', renderChart);
-        renderChart();
+        titleInput?.addEventListener('input', renderPreview);
+        typeSelect?.addEventListener('change', renderPreview);
+
+        uploadInput?.addEventListener('change', async () => {
+            const [file] = uploadInput.files ?? [];
+
+            if (!file) {
+                return;
+            }
+
+            if (warning) {
+                warning.hidden = true;
+            }
+
+            const body = new FormData();
+            body.append('file', file);
+
+            try {
+                const response = await fetch(uploadInput.dataset.parseUrl, {
+                    method: 'POST',
+                    headers: { 'X-CSRF-TOKEN': uploadInput.dataset.csrf, Accept: 'application/json' },
+                    body,
+                });
+                const payload = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    showWarning(payload?.message || 'File tidak dapat diproses.');
+
+                    return;
+                }
+
+                if (hiddenInput) {
+                    hiddenInput.value = JSON.stringify({ columns: payload.columns, rows: payload.rows });
+                }
+
+                renderPreview();
+            } catch {
+                showWarning('Gagal mengunggah file. Silakan coba lagi.');
+            } finally {
+                uploadInput.value = '';
+            }
+        });
+
+        pasteInput?.addEventListener('input', () => {
+            if (warning) {
+                warning.hidden = true;
+            }
+
+            const text = pasteInput.value.trim();
+
+            if (text === '') {
+                if (hiddenInput) {
+                    hiddenInput.value = JSON.stringify({ columns: ['Kategori', 'Jumlah'], rows: [] });
+                }
+
+                renderPreview();
+
+                return;
+            }
+
+            const parsed = parsePastedCsv(text);
+
+            if (parsed === null) {
+                showWarning('Tempel minimal baris judul kolom dan satu baris data.');
+
+                return;
+            }
+
+            if (hiddenInput) {
+                hiddenInput.value = JSON.stringify(parsed);
+            }
+
+            renderPreview();
+        });
+
+        renderPreview();
     });
 
     pagePreview.querySelectorAll('[data-preview-type="note"]').forEach((block) => {

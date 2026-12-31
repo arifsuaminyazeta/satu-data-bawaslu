@@ -58,16 +58,25 @@
                             <input name="blocks[{{ $index }}][title]" value="{{ old("blocks.{$index}.title", $block['title']) }}" data-preview-chart-title-input="{{ $index }}" required>
                             @error("blocks.{$index}.title") <span class="admin-field__error">{{ $message }}</span> @enderror
                         </label>
-                        @php
-                            $datasetText = collect($block['data'] ?? [])
-                                ->map(fn (array $point): string => $point['label'].' | '.$point['value'])
-                                ->implode("\n");
-                        @endphp
+                        @php($chartTypes = ['bar' => 'Batang', 'bar-horizontal' => 'Batang horizontal', 'pie' => 'Lingkaran (pie)', 'line' => 'Garis', 'table' => 'Tabel'])
+                        <label class="admin-field">
+                            <span>Tipe grafik</span>
+                            <select name="blocks[{{ $index }}][chartType]" data-chart-type="{{ $index }}">
+                                @foreach ($chartTypes as $value => $labelText)
+                                    <option value="{{ $value }}" @selected(old("blocks.{$index}.chartType", $block['chartType'] ?? 'bar') === $value)>{{ $labelText }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <input type="hidden" name="blocks[{{ $index }}][data]" data-chart-data="{{ $index }}" value="{{ old("blocks.{$index}.data", json_encode(['columns' => $block['columns'] ?? ['Kategori', 'Jumlah'], 'rows' => $block['rows'] ?? []])) }}">
                         <label class="admin-field admin-field--spaced">
-                            <span>Data grafik</span>
-                            <textarea name="blocks[{{ $index }}][dataset]" rows="6" placeholder="Lampung Tengah | 25&#10;Lampung Selatan | 18" data-preview-chart-dataset-input="{{ $index }}">{{ old("blocks.{$index}.dataset", $datasetText) }}</textarea>
-                            <small>Satu baris per data, dengan format <code>Nama kategori | angka</code>. Contoh: Lampung Tengah | 25</small>
-                            @error("blocks.{$index}.dataset") <span class="admin-field__error">{{ $message }}</span> @enderror
+                            <span>Unggah data (Excel/CSV)</span>
+                            <input type="file" accept=".xlsx,.xls,.csv" data-chart-upload="{{ $index }}" data-parse-url="{{ route('admin.content.chart.parse', ['slug' => $page['slug'], 'index' => $index]) }}" data-csrf="{{ csrf_token() }}">
+                            <small>Baris pertama berisi judul kolom (Kategori, lalu nama seri), baris berikutnya berisi data. <a href="{{ route('admin.content.chart.template', ['slug' => $page['slug'], 'index' => $index]) }}">Unduh template</a></small>
+                            @error("blocks.{$index}.data") <span class="admin-field__error">{{ $message }}</span> @enderror
+                        </label>
+                        <label class="admin-field admin-field--spaced">
+                            <span>Atau tempel data CSV (opsional)</span>
+                            <textarea rows="4" placeholder="Kategori,Jumlah&#10;Lampung Tengah,25" data-chart-paste="{{ $index }}"></textarea>
                         </label>
                     @else
                         <h2>Catatan {{ $index + 1 }}</h2>

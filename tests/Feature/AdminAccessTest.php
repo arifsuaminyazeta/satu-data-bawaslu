@@ -62,7 +62,10 @@ class AdminAccessTest extends TestCase
         $this->get(route('admin.content.home'))->assertOk()->assertSee('Edit Beranda');
         $this->get(route('admin.content.page', 'jdih'))
             ->assertOk()
-            ->assertSee('data-admin-page-preview', false);
+            ->assertSee('data-admin-page-preview', false)
+            ->assertSee('data-chart-upload', false)
+            ->assertSee('data-chart-type', false)
+            ->assertSee('Unduh template');
 
         $page = Dashboard::homepage()->findPage('jdih');
         $this->assertNotNull($page);
